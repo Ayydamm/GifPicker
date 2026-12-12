@@ -6,25 +6,26 @@
 <title>GifPicker</title>
 <style>
   * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
   body {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     background: #1b1b24;
     color: #f1f1f5;
   }
   header {
-    position: sticky;
-    top: 0;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    padding: 14px;
+    padding: 12px;
     background: #1b1b24;
     border-bottom: 1px solid #33334a;
-    z-index: 2;
   }
-  input {
-    flex: 1;
-    padding: 12px 14px;
+  input[type="text"] {
+    flex: 1 1 180px;
+    min-width: 0;
+    padding: 11px 14px;
     font-size: 16px;
     border-radius: 10px;
     border: 1px solid #44445f;
@@ -32,7 +33,7 @@
     color: inherit;
   }
   button {
-    padding: 12px 16px;
+    padding: 11px 16px;
     font-size: 15px;
     border: none;
     border-radius: 10px;
@@ -42,16 +43,36 @@
   }
   button.quiet { background: #33334a; }
   button:hover { filter: brightness(1.15); }
+  #keyPanel {
+    display: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px;
+    background: #23233a;
+    border-bottom: 1px solid #33334a;
+  }
+  #keyPanel.open { display: flex; }
+  #keyPanel p {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 14px;
+    color: #c4c4dc;
+  }
+  #keyPanel a { color: #9fa1ff; }
   #statusLine {
-    margin: 12px 16px 0;
+    margin: 10px 14px 0;
     color: #a9a9c2;
     font-size: 14px;
     min-height: 18px;
   }
+  #scrollArea {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 12px 12px;
+  }
   #grid {
-    columns: 4 180px;
+    column-width: 150px;
     column-gap: 10px;
-    padding: 12px 14px 80px;
   }
   .gifCard {
     break-inside: avoid;
@@ -63,44 +84,86 @@
     transition: transform 0.12s ease;
   }
   .gifCard:hover { transform: scale(1.03); }
-  .gifCard img { display: block; width: 100%; }
+  .gifCard img { display: block; width: 100%; height: auto; }
+  #linkBar {
+    display: none;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #23233a;
+    border-top: 1px solid #33334a;
+    align-items: center;
+  }
+  #linkBar.open { display: flex; }
+  #linkBar span {
+    font-size: 13px;
+    color: #c4c4dc;
+    white-space: nowrap;
+  }
+  #linkBox { flex: 1; min-width: 0; padding: 9px 12px; font-size: 14px; }
   #toast {
     position: fixed;
-    bottom: 24px;
+    bottom: 70px;
     left: 50%;
-    transform: translateX(-50%) translateY(80px);
+    transform: translateX(-50%) translateY(120px);
     background: #3f8f5b;
-    padding: 12px 20px;
+    padding: 10px 18px;
     border-radius: 999px;
-    font-size: 15px;
+    font-size: 14px;
     transition: transform 0.2s ease;
+    pointer-events: none;
   }
   #toast.show { transform: translateX(-50%) translateY(0); }
+  @media (max-width: 480px) {
+    #linkBar span { display: none; }
+  }
 </style>
 </head>
 <body>
   <header>
-    <input id="searchBox" type="text" placeholder="Search for a gif, then press Enter" autofocus>
+    <input id="searchBox" type="text" placeholder="Search for a gif, then press Enter" autocomplete="off">
     <button id="searchButton">Search</button>
     <button id="trendingButton" class="quiet">Trending</button>
     <button id="keyButton" class="quiet">Key</button>
   </header>
+
+  <section id="keyPanel">
+    <p>Paste your free Giphy API key. You can get one at <a href="https://developers.giphy.com" target="_blank" rel="noopener">developers.giphy.com</a>.</p>
+    <input id="keyBox" type="text" placeholder="Your Giphy key" autocomplete="off">
+    <button id="saveKeyButton">Save key</button>
+  </section>
+
   <p id="statusLine"></p>
-  <main id="grid"></main>
+
+  <div id="scrollArea">
+    <main id="grid"></main>
+  </div>
+
+  <div id="linkBar">
+    <span>Last gif link:</span>
+    <input id="linkBox" type="text" readonly>
+    <button id="copyButton">Copy</button>
+  </div>
+
   <div id="toast"></div>
 
 <script>
   const keyName = 'gifpicker-giphy-key';
   const searchBox = document.getElementById('searchBox');
+  const keyPanel = document.getElementById('keyPanel');
+  const keyBox = document.getElementById('keyBox');
   const grid = document.getElementById('grid');
   const statusLine = document.getElementById('statusLine');
+  const linkBar = document.getElementById('linkBar');
+  const linkBox = document.getElementById('linkBox');
   const toast = document.getElementById('toast');
+
+  let apiKey = '';
 
   function readSavedKey() {
     try {
-      return localStorage.getItem(keyName);
+      return localStorage.getItem(keyName) || '';
     } catch (error) {
-      return null;
+      return '';
     }
   }
 
@@ -108,20 +171,8 @@
     try {
       localStorage.setItem(keyName, value);
     } catch (error) {
-      console.warn('Could not remember the key on this browser');
+      console.warn('This browser would not remember the key');
     }
-  }
-
-  let apiKey = readSavedKey();
-
-  function askForKey() {
-    const answer = prompt('Paste your Giphy API key (from developers.giphy.com):', apiKey || '');
-    if (answer && answer.trim()) {
-      apiKey = answer.trim();
-      saveKey(apiKey);
-      return true;
-    }
-    return false;
   }
 
   function showToast(message) {
@@ -130,12 +181,40 @@
     setTimeout(() => toast.classList.remove('show'), 1800);
   }
 
-  async function copyLink(link) {
+  async function copyText(text) {
     try {
-      await navigator.clipboard.writeText(link);
-      showToast('Link copied. Paste it into Teams!');
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch (error) {
-      prompt('Copy this link:', link);
+    }
+
+    try {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      const worked = document.execCommand('copy');
+      document.body.removeChild(temp);
+      return worked;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function pickGif(link) {
+    linkBox.value = link;
+    linkBar.classList.add('open');
+
+    const worked = await copyText(link);
+
+    if (worked) {
+      showToast('Link copied. Paste it into your chat!');
+    } else {
+      linkBox.focus();
+      linkBox.select();
+      showToast('Press Ctrl+C to copy the link');
     }
   }
 
@@ -152,14 +231,21 @@
       picture.loading = 'lazy';
 
       card.appendChild(picture);
-      card.addEventListener('click', () => copyLink(gif.images.original.url));
+      card.addEventListener('click', () => pickGif(gif.images.original.url));
       grid.appendChild(card);
     });
   }
 
+  function openKeyPanel() {
+    keyPanel.classList.add('open');
+    keyBox.value = apiKey;
+    keyBox.focus();
+  }
+
   async function loadGifs(endpoint, extra) {
-    if (!apiKey && !askForKey()) {
-      statusLine.textContent = 'I need a Giphy key before I can fetch anything. Click Key to add one.';
+    if (!apiKey) {
+      statusLine.textContent = 'Add your Giphy key first by clicking Key.';
+      openKeyPanel();
       return;
     }
 
@@ -176,7 +262,8 @@
       const response = await fetch(`https://api.giphy.com/v1/gifs/${endpoint}?${params}`);
 
       if (response.status === 401 || response.status === 403) {
-        statusLine.textContent = 'Giphy did not like that key. Click Key to try another one.';
+        statusLine.textContent = 'Giphy did not accept that key. Try pasting it again.';
+        openKeyPanel();
         return;
       }
 
@@ -187,16 +274,16 @@
       const body = await response.json();
 
       if (body.data.length === 0) {
-        statusLine.textContent = 'Nothing found. Try different words?';
         grid.innerHTML = '';
+        statusLine.textContent = 'Nothing found. Try different words?';
         return;
       }
 
-      statusLine.textContent = 'Click a gif to copy its link, or drag it straight into your Teams message box.';
+      statusLine.textContent = 'Click a gif to copy its link, then paste it into the chat.';
       drawGifs(body.data);
     } catch (error) {
       console.error(error);
-      statusLine.textContent = 'Something went wrong while fetching. Check your internet and try again.';
+      statusLine.textContent = 'Something went wrong while fetching. Check your connection and try again.';
     }
   }
 
@@ -209,23 +296,67 @@
     }
   }
 
+  function saveAndGo() {
+    const typed = keyBox.value.trim();
+    if (!typed) {
+      return;
+    }
+    apiKey = typed;
+    saveKey(apiKey);
+    keyPanel.classList.remove('open');
+    runSearch();
+  }
+
   document.getElementById('searchButton').addEventListener('click', runSearch);
+
   document.getElementById('trendingButton').addEventListener('click', () => {
     searchBox.value = '';
     loadGifs('trending', {});
   });
+
   document.getElementById('keyButton').addEventListener('click', () => {
-    if (askForKey()) {
-      runSearch();
+    if (keyPanel.classList.contains('open')) {
+      keyPanel.classList.remove('open');
+    } else {
+      openKeyPanel();
     }
   });
+
+  document.getElementById('saveKeyButton').addEventListener('click', saveAndGo);
+
+  keyBox.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      saveAndGo();
+    }
+  });
+
   searchBox.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       runSearch();
     }
   });
 
-  loadGifs('trending', {});
+  document.getElementById('copyButton').addEventListener('click', async () => {
+    const worked = await copyText(linkBox.value);
+    if (worked) {
+      showToast('Link copied!');
+    } else {
+      linkBox.focus();
+      linkBox.select();
+      showToast('Press Ctrl+C to copy the link');
+    }
+  });
+
+  linkBox.addEventListener('focus', () => linkBox.select());
+
+  apiKey = readSavedKey();
+
+  if (apiKey) {
+    loadGifs('trending', {});
+  } else {
+    statusLine.textContent = 'Welcome! Add your Giphy key to get started.';
+    openKeyPanel();
+  }
 </script>
 </body>
 </html>
